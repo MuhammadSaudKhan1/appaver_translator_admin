@@ -65,9 +65,8 @@ class AuthController extends StateNotifier<AuthState> {
   Future<bool> _checkAdmin() async {
     if (AppConfig.adminTeamId.isEmpty) return false;
     try {
-      final memberships =
-          await teams.listMemberships(teamId: AppConfig.adminTeamId);
-      return memberships.memberships.any((m) => m.userId == state.userId);
+      final list = await teams.list();
+      return list.teams.any((t) => t.$id == AppConfig.adminTeamId);
     } catch (_) {
       return false;
     }
@@ -95,7 +94,7 @@ class AuthController extends StateNotifier<AuthState> {
     } on AppwriteException catch (e) {
       state =
           state.copyWith(loading: false, error: e.message ?? 'Login failed');
-    } catch (e) {
+    } catch (_) {
       state = state.copyWith(loading: false, error: 'Login failed');
     }
   }

@@ -73,7 +73,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                         _passwordController.text,
                                       );
                                   if (!mounted) return;
-                                  context.go('/');
+                                  final updated =
+                                      ref.read(authControllerProvider);
+                                  if (updated.error != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(updated.error!),
+                                      ),
+                                    );
+                                  } else if (updated.isAuthenticated &&
+                                      updated.isAdmin) {
+                                    context.go('/');
+                                  }
                                 }
                               },
                         child: auth.loading

@@ -41,11 +41,13 @@ class AuthState {
 class AuthController extends StateNotifier<AuthState> {
   final Account account;
   final Teams teams;
+  
   AuthController(this.account, this.teams) : super(const AuthState()) {
     restoreSession();
   }
 
   DateTime _lastCall = DateTime.fromMillisecondsSinceEpoch(0);
+  
   Future<void> _rateGate(
       [Duration minSpacing = const Duration(milliseconds: 200)]) async {
     final now = DateTime.now();
@@ -95,21 +97,8 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> restoreSession() async {
-    state = state.copyWith(loading: true, error: null);
-    try {
-      final user = await _withRetry(() => account.get());
-      final isAdmin = await _checkAdmin();
-      state = state.copyWith(
-        loading: false,
-        isAuthenticated: true,
-        isAdmin: isAdmin,
-        userId: user.$id,
-        email: user.email,
-      );
-    } catch (_) {
-      state = state.copyWith(
-          loading: false, isAuthenticated: false, isAdmin: false);
-    }
+    // Always logout - no session persistence
+    await logout();
   }
 
   Future<bool> _checkAdmin() async {
@@ -121,19 +110,61 @@ class AuthController extends StateNotifier<AuthState> {
       return false;
     }
   }
+  
+  bool _validateEmail(String email) {
+    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
+    return emailRegex.hasMatch(email.trim());
+  }
+  
+  bool _validatePassword(String password) {
+    if (password.length < 8) return false;
+    if (!password.contains(RegExp(r'[A-Z]'))) return false;
+    if (!password.contains(RegExp(r'[a-z]'))) return false;
+    if (!password.contains(RegExp(r'[0-9]'))) return false;
+    if (!password.contains(RegExp(r'[!@#$%^&*(),.?":{}|<>]'))) return false;
+    return true;
+  }
 
   Future<void> loginWithEmail(String email, String password) async {
+    if (!_validateEmail(email)) {
+      state = state.copyWith(error: 'Invalid email format');
+      return;
+    }
+    
+    if (!_validatePassword(password)) {
+      state = state.copyWith(
+        error: 'Password must be at least 8 characters with uppercase, lowercase, number, and special character',
+      );
+      return;
+    }
+    
     state = state.copyWith(loading: true, error: null);
     try {
+      // Check if user is admin before creating session
+      final tempClient = Client()
+          .setEndpoint(AppConfig.endpoint)
+          .setProject(AppConfig.projectId);
+      final tempAccount = Account(tempClient);
       await _withRetry(() =>
-          account.createEmailPasswordSession(email: email, password: password));
-      final user = await _withRetry(() => account.get());
+          tempAccount.createEmailPasswordSession(email: email.trim(), password: password));
+      
+      final user = await _withRetry(() => tempAccount.get());
       final isAdmin = await _checkAdmin();
+      
+      await tempAccount.deleteSessions();
+      
       if (!isAdmin) {
-        await logout();
-        state = state.copyWith(loading: false, error: 'Not authorized');
+        state = state.copyWith(
+          loading: false,
+          error: 'Access denied',
+        );
         return;
       }
+      
+      // Create the actual session now that we know they're admin
+      await _withRetry(() =>
+          account.createEmailPasswordSession(email: email.trim(), password: password));
+      
       state = state.copyWith(
         loading: false,
         isAuthenticated: true,
@@ -142,10 +173,22 @@ class AuthController extends StateNotifier<AuthState> {
         email: user.email,
       );
     } on AppwriteException catch (e) {
-      state =
-          state.copyWith(loading: false, error: e.message ?? 'Login failed');
+      String errorMessage = 'Invalid credentials';
+      if (e.code == 429) {
+        errorMessage = 'Too many attempts. Please try again later.';
+      } else if (e.code == 401) {
+        errorMessage = 'Invalid email or password';
+      }
+      
+      state = state.copyWith(
+        loading: false,
+        error: errorMessage,
+      );
     } catch (_) {
-      state = state.copyWith(loading: false, error: 'Login failed');
+      state = state.copyWith(
+        loading: false,
+        error: 'Login failed. Please try again.',
+      );
     }
   }
 

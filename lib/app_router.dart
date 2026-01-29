@@ -11,16 +11,17 @@ import 'features/database_version/database_version_page.dart';
 import 'features/dictionary/dictionary_page.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final auth = ref.watch(authControllerProvider);
   final refresh = ref.watch(authListenableProvider);
   return GoRouter(
     refreshListenable: refresh,
     initialLocation: '/',
     redirect: (context, state) {
       final loggingIn = state.matchedLocation == '/login';
-      if (!auth.isAuthenticated && !loggingIn) return '/login';
-      if (auth.isAuthenticated && !auth.isAdmin) return '/login';
-      if (auth.isAuthenticated && auth.isAdmin && loggingIn) return '/';
+      final authState = ref.read(authControllerProvider);
+      
+      if (!authState.isAuthenticated && !loggingIn) return '/login';
+      if (authState.isAuthenticated && !authState.isAdmin) return '/login';
+      if (authState.isAuthenticated && authState.isAdmin && loggingIn) return '/';
       return null;
     },
     routes: [

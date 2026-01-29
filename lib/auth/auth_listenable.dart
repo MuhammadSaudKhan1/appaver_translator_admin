@@ -10,8 +10,10 @@ class AuthListenable extends ChangeNotifier {
 
 final authListenableProvider = Provider<AuthListenable>((ref) {
   final listenable = AuthListenable();
-  ref.listen<AuthState>(authControllerProvider, (_, __) {
+  
+  ref.listen<AuthState>(authControllerProvider, (previous, next) {
     listenable.notify();
   });
+  
   return listenable;
 });

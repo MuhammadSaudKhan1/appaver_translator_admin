@@ -44,10 +44,38 @@ class AuthController extends StateNotifier<AuthState> {
     restoreSession();
   }
 
+  Future<T> _withRetry<T>(Future<T> Function() action,
+      {int maxAttempts = 3,
+      Duration initialDelay = const Duration(milliseconds: 300)}) async {
+    var attempt = 0;
+    var delay = initialDelay;
+    while (true) {
+      try {
+        return await action();
+      } on AppwriteException catch (e) {
+        if (e.code == 429 && attempt < maxAttempts - 1) {
+          await Future.delayed(delay);
+          attempt++;
+          delay *= 2;
+          continue;
+        }
+        rethrow;
+      } catch (_) {
+        if (attempt < maxAttempts - 1) {
+          await Future.delayed(delay);
+          attempt++;
+          delay *= 2;
+          continue;
+        }
+        rethrow;
+      }
+    }
+  }
+
   Future<void> restoreSession() async {
     state = state.copyWith(loading: true, error: null);
     try {
-      final user = await account.get();
+      final user = await _withRetry(() => account.get());
       final isAdmin = await _checkAdmin();
       state = state.copyWith(
         loading: false,
@@ -65,7 +93,7 @@ class AuthController extends StateNotifier<AuthState> {
   Future<bool> _checkAdmin() async {
     if (AppConfig.adminTeamId.isEmpty) return false;
     try {
-      final list = await teams.list();
+      final list = await _withRetry(() => teams.list());
       return list.teams.any((t) => t.$id == AppConfig.adminTeamId);
     } catch (_) {
       return false;
@@ -75,9 +103,9 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> loginWithEmail(String email, String password) async {
     state = state.copyWith(loading: true, error: null);
     try {
-      await account.createEmailPasswordSession(
-          email: email, password: password);
-      final user = await account.get();
+      await _withRetry(() =>
+          account.createEmailPasswordSession(email: email, password: password));
+      final user = await _withRetry(() => account.get());
       final isAdmin = await _checkAdmin();
       if (!isAdmin) {
         await logout();

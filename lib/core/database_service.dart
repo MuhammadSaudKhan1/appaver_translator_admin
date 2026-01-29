@@ -8,6 +8,34 @@ class DatabaseService {
   final Databases databases;
   DatabaseService(this.databases);
 
+  Future<T> _withRetry<T>(Future<T> Function() action,
+      {int maxAttempts = 3,
+      Duration initialDelay = const Duration(milliseconds: 300)}) async {
+    var attempt = 0;
+    var delay = initialDelay;
+    while (true) {
+      try {
+        return await action();
+      } on AppwriteException catch (e) {
+        if (e.code == 429 && attempt < maxAttempts - 1) {
+          await Future.delayed(delay);
+          attempt++;
+          delay *= 2;
+          continue;
+        }
+        rethrow;
+      } catch (_) {
+        if (attempt < maxAttempts - 1) {
+          await Future.delayed(delay);
+          attempt++;
+          delay *= 2;
+          continue;
+        }
+        rethrow;
+      }
+    }
+  }
+
   Future<List<AdsConfiguration>> listAds(
       {int limit = 20, int offset = 0, String search = ''}) async {
     final queries = <String>[];
@@ -16,100 +44,121 @@ class DatabaseService {
     }
     queries.add(Query.limit(limit));
     queries.add(Query.offset(offset));
-    final res = await databases.listDocuments(
+    final res = await _withRetry(() => databases.listDocuments(
         databaseId: AppConfig.databaseId,
         collectionId: AppConfig.adsCollectionId,
-        queries: queries);
+        queries: queries));
     return res.documents.map((d) => AdsConfiguration.fromJson(d.data)).toList();
   }
 
   Future<AdsConfiguration> createAd(AdsConfiguration ad) async {
-    final doc = await databases.createDocument(
-      databaseId: AppConfig.databaseId,
-      collectionId: AppConfig.adsCollectionId,
-      documentId: ID.unique(),
-      data: ad.toJson(),
-    );
+    final permissions = [
+      Permission.read(Role.team(AppConfig.adminTeamId)),
+      Permission.write(Role.team(AppConfig.adminTeamId)),
+      Permission.update(Role.team(AppConfig.adminTeamId)),
+      Permission.delete(Role.team(AppConfig.adminTeamId)),
+    ];
+    final doc = await _withRetry(() => databases.createDocument(
+          databaseId: AppConfig.databaseId,
+          collectionId: AppConfig.adsCollectionId,
+          documentId: ID.unique(),
+          data: ad.toJson(),
+          permissions: permissions,
+        ));
     return AdsConfiguration.fromJson(doc.data);
   }
 
   Future<AdsConfiguration> updateAd(
       String id, Map<String, dynamic> data) async {
-    final doc = await databases.updateDocument(
-      databaseId: AppConfig.databaseId,
-      collectionId: AppConfig.adsCollectionId,
-      documentId: id,
-      data: data,
-    );
+    final doc = await _withRetry(() => databases.updateDocument(
+          databaseId: AppConfig.databaseId,
+          collectionId: AppConfig.adsCollectionId,
+          documentId: id,
+          data: data,
+        ));
     return AdsConfiguration.fromJson(doc.data);
   }
 
   Future<void> deleteAd(String id) async {
-    await databases.deleteDocument(
-      databaseId: AppConfig.databaseId,
-      collectionId: AppConfig.adsCollectionId,
-      documentId: id,
-    );
+    await _withRetry(() => databases.deleteDocument(
+          databaseId: AppConfig.databaseId,
+          collectionId: AppConfig.adsCollectionId,
+          documentId: id,
+        ));
   }
 
   Future<AppConfigModel?> getAppConfig() async {
-    final res = await databases.listDocuments(
-      databaseId: AppConfig.databaseId,
-      collectionId: AppConfig.appConfigCollectionId,
-      queries: [Query.limit(1)],
-    );
+    final res = await _withRetry(() => databases.listDocuments(
+          databaseId: AppConfig.databaseId,
+          collectionId: AppConfig.appConfigCollectionId,
+          queries: [Query.limit(1)],
+        ));
     if (res.total == 0) return null;
     return AppConfigModel.fromJson(res.documents.first.data);
   }
 
   Future<AppConfigModel> upsertAppConfig(AppConfigModel config,
       {String? id}) async {
+    final permissions = [
+      Permission.read(Role.team(AppConfig.adminTeamId)),
+      Permission.write(Role.team(AppConfig.adminTeamId)),
+      Permission.update(Role.team(AppConfig.adminTeamId)),
+      Permission.delete(Role.team(AppConfig.adminTeamId)),
+    ];
     if (id == null) {
-      final doc = await databases.createDocument(
-        databaseId: AppConfig.databaseId,
-        collectionId: AppConfig.appConfigCollectionId,
-        documentId: ID.unique(),
-        data: config.toJson(),
-      );
+      final doc = await _withRetry(() => databases.createDocument(
+            databaseId: AppConfig.databaseId,
+            collectionId: AppConfig.appConfigCollectionId,
+            documentId: ID.unique(),
+            data: config.toJson(),
+            permissions: permissions,
+          ));
       return AppConfigModel.fromJson(doc.data);
     } else {
-      final doc = await databases.updateDocument(
-        databaseId: AppConfig.databaseId,
-        collectionId: AppConfig.appConfigCollectionId,
-        documentId: id,
-        data: config.toJson(),
-      );
+      final doc = await _withRetry(() => databases.updateDocument(
+            databaseId: AppConfig.databaseId,
+            collectionId: AppConfig.appConfigCollectionId,
+            documentId: id,
+            data: config.toJson(),
+          ));
       return AppConfigModel.fromJson(doc.data);
     }
   }
 
   Future<DatabaseVersionModel?> getDatabaseVersion() async {
-    final res = await databases.listDocuments(
-      databaseId: AppConfig.databaseId,
-      collectionId: AppConfig.dbVersionCollectionId,
-      queries: [Query.limit(1)],
-    );
+    final res = await _withRetry(() => databases.listDocuments(
+          databaseId: AppConfig.databaseId,
+          collectionId: AppConfig.dbVersionCollectionId,
+          queries: [Query.limit(1)],
+        ));
     if (res.total == 0) return null;
     return DatabaseVersionModel.fromJson(res.documents.first.data);
   }
 
   Future<DatabaseVersionModel> setDatabaseVersion(int version,
       {String? id}) async {
+    final permissions = [
+      Permission.read(Role.team(AppConfig.adminTeamId)),
+      Permission.write(Role.team(AppConfig.adminTeamId)),
+      Permission.update(Role.team(AppConfig.adminTeamId)),
+      Permission.delete(Role.team(AppConfig.adminTeamId)),
+    ];
     if (id == null) {
-      final doc = await databases.createDocument(
-        databaseId: AppConfig.databaseId,
-        collectionId: AppConfig.dbVersionCollectionId,
-        documentId: ID.unique(),
-        data: {'version': version},
-      );
+      final doc = await _withRetry(() => databases.createDocument(
+            databaseId: AppConfig.databaseId,
+            collectionId: AppConfig.dbVersionCollectionId,
+            documentId: ID.unique(),
+            data: {'version': version},
+            permissions: permissions,
+          ));
       return DatabaseVersionModel.fromJson(doc.data);
     } else {
-      final doc = await databases.updateDocument(
-        databaseId: AppConfig.databaseId,
-        collectionId: AppConfig.dbVersionCollectionId,
-        documentId: id,
-        data: {'version': version},
-      );
+      final doc = await _withRetry(() => databases.updateDocument(
+            databaseId: AppConfig.databaseId,
+            collectionId: AppConfig.dbVersionCollectionId,
+            documentId: id,
+            data: {'version': version},
+          ));
       return DatabaseVersionModel.fromJson(doc.data);
     }
   }
@@ -122,29 +171,36 @@ class DatabaseService {
     }
     queries.add(Query.limit(limit));
     queries.add(Query.offset(offset));
-    final res = await databases.listDocuments(
+    final res = await _withRetry(() => databases.listDocuments(
         databaseId: AppConfig.databaseId,
         collectionId: AppConfig.dictionaryCollectionId,
-        queries: queries);
+        queries: queries));
     return res.documents.map((d) => DictionaryWord.fromJson(d.data)).toList();
   }
 
   Future<DictionaryWord> createDictionaryWord(String words) async {
-    final doc = await databases.createDocument(
-      databaseId: AppConfig.databaseId,
-      collectionId: AppConfig.dictionaryCollectionId,
-      documentId: ID.unique(),
-      data: {'words': words},
-    );
+    final permissions = [
+      Permission.read(Role.team(AppConfig.adminTeamId)),
+      Permission.write(Role.team(AppConfig.adminTeamId)),
+      Permission.update(Role.team(AppConfig.adminTeamId)),
+      Permission.delete(Role.team(AppConfig.adminTeamId)),
+    ];
+    final doc = await _withRetry(() => databases.createDocument(
+          databaseId: AppConfig.databaseId,
+          collectionId: AppConfig.dictionaryCollectionId,
+          documentId: ID.unique(),
+          data: {'words': words},
+          permissions: permissions,
+        ));
     return DictionaryWord.fromJson(doc.data);
   }
 
   Future<void> deleteDictionaryWord(String id) async {
-    await databases.deleteDocument(
-      databaseId: AppConfig.databaseId,
-      collectionId: AppConfig.dictionaryCollectionId,
-      documentId: id,
-    );
+    await _withRetry(() => databases.deleteDocument(
+          databaseId: AppConfig.databaseId,
+          collectionId: AppConfig.dictionaryCollectionId,
+          documentId: id,
+        ));
   }
 }
 

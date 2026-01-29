@@ -1,4 +1,5 @@
 import 'package:appwrite/appwrite.dart';
+import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'appwrite_client.dart';
 import 'config.dart';
@@ -8,33 +9,58 @@ class DatabaseService {
   final Databases databases;
   DatabaseService(this.databases);
 
+  DateTime _lastCall = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<void> _rateGate(
+      [Duration minSpacing = const Duration(milliseconds: 200)]) async {
+    final now = DateTime.now();
+    final diff = now.difference(_lastCall);
+    if (diff < minSpacing) {
+      await Future.delayed(minSpacing - diff);
+    }
+    _lastCall = DateTime.now();
+  }
+
   Future<T> _withRetry<T>(Future<T> Function() action,
-      {int maxAttempts = 3,
+      {int maxAttempts = 4,
       Duration initialDelay = const Duration(milliseconds: 300)}) async {
     var attempt = 0;
     var delay = initialDelay;
+    final rnd = Random();
     while (true) {
       try {
+        await _rateGate();
         return await action();
       } on AppwriteException catch (e) {
         if (e.code == 429 && attempt < maxAttempts - 1) {
-          await Future.delayed(delay);
+          final jitter = Duration(milliseconds: rnd.nextInt(150));
+          await Future.delayed(delay + jitter);
           attempt++;
           delay *= 2;
+          if (delay > const Duration(seconds: 3)) {
+            delay = const Duration(seconds: 3);
+          }
           continue;
         }
         rethrow;
       } catch (_) {
         if (attempt < maxAttempts - 1) {
-          await Future.delayed(delay);
+          final jitter = Duration(milliseconds: rnd.nextInt(150));
+          await Future.delayed(delay + jitter);
           attempt++;
           delay *= 2;
+          if (delay > const Duration(seconds: 3)) {
+            delay = const Duration(seconds: 3);
+          }
           continue;
         }
         rethrow;
       }
     }
   }
+
+  AppConfigModel? _appConfigCache;
+  DateTime? _appConfigCacheAt;
+  static const _cacheTtl = Duration(seconds: 20);
 
   Future<List<AdsConfiguration>> listAds(
       {int limit = 20, int offset = 0, String search = ''}) async {
@@ -88,13 +114,21 @@ class DatabaseService {
   }
 
   Future<AppConfigModel?> getAppConfig() async {
+    if (_appConfigCache != null &&
+        _appConfigCacheAt != null &&
+        DateTime.now().difference(_appConfigCacheAt!) < _cacheTtl) {
+      return _appConfigCache;
+    }
     final res = await _withRetry(() => databases.listDocuments(
           databaseId: AppConfig.databaseId,
           collectionId: AppConfig.appConfigCollectionId,
           queries: [Query.limit(1)],
         ));
     if (res.total == 0) return null;
-    return AppConfigModel.fromJson(res.documents.first.data);
+    final model = AppConfigModel.fromJson(res.documents.first.data);
+    _appConfigCache = model;
+    _appConfigCacheAt = DateTime.now();
+    return model;
   }
 
   Future<AppConfigModel> upsertAppConfig(AppConfigModel config,
@@ -125,14 +159,25 @@ class DatabaseService {
     }
   }
 
+  DatabaseVersionModel? _dbVersionCache;
+  DateTime? _dbVersionCacheAt;
+
   Future<DatabaseVersionModel?> getDatabaseVersion() async {
+    if (_dbVersionCache != null &&
+        _dbVersionCacheAt != null &&
+        DateTime.now().difference(_dbVersionCacheAt!) < _cacheTtl) {
+      return _dbVersionCache;
+    }
     final res = await _withRetry(() => databases.listDocuments(
           databaseId: AppConfig.databaseId,
           collectionId: AppConfig.dbVersionCollectionId,
           queries: [Query.limit(1)],
         ));
     if (res.total == 0) return null;
-    return DatabaseVersionModel.fromJson(res.documents.first.data);
+    final model = DatabaseVersionModel.fromJson(res.documents.first.data);
+    _dbVersionCache = model;
+    _dbVersionCacheAt = DateTime.now();
+    return model;
   }
 
   Future<DatabaseVersionModel> setDatabaseVersion(int version,

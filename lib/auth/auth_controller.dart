@@ -1,5 +1,6 @@
 import 'package:appwrite/appwrite.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:math';
 import '../core/appwrite_client.dart';
 import '../core/config.dart';
 
@@ -44,27 +45,48 @@ class AuthController extends StateNotifier<AuthState> {
     restoreSession();
   }
 
+  DateTime _lastCall = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<void> _rateGate(
+      [Duration minSpacing = const Duration(milliseconds: 200)]) async {
+    final now = DateTime.now();
+    final diff = now.difference(_lastCall);
+    if (diff < minSpacing) {
+      await Future.delayed(minSpacing - diff);
+    }
+    _lastCall = DateTime.now();
+  }
+
   Future<T> _withRetry<T>(Future<T> Function() action,
-      {int maxAttempts = 3,
+      {int maxAttempts = 4,
       Duration initialDelay = const Duration(milliseconds: 300)}) async {
     var attempt = 0;
     var delay = initialDelay;
+    final rnd = Random();
     while (true) {
       try {
+        await _rateGate();
         return await action();
       } on AppwriteException catch (e) {
         if (e.code == 429 && attempt < maxAttempts - 1) {
-          await Future.delayed(delay);
+          final jitter = Duration(milliseconds: rnd.nextInt(150));
+          await Future.delayed(delay + jitter);
           attempt++;
           delay *= 2;
+          if (delay > const Duration(seconds: 3)) {
+            delay = const Duration(seconds: 3);
+          }
           continue;
         }
         rethrow;
       } catch (_) {
         if (attempt < maxAttempts - 1) {
-          await Future.delayed(delay);
+          final jitter = Duration(milliseconds: rnd.nextInt(150));
+          await Future.delayed(delay + jitter);
           attempt++;
           delay *= 2;
+          if (delay > const Duration(seconds: 3)) {
+            delay = const Duration(seconds: 3);
+          }
           continue;
         }
         rethrow;

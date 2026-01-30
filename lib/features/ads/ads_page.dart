@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'dart:html' as html;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:csv/csv.dart';
+import 'package:excel/excel.dart';
 import '../../core/database_service.dart';
 import '../../core/models.dart';
+import '../../core/enums/ad_format.dart';
 
 class AdsPage extends ConsumerStatefulWidget {
   const AdsPage({super.key});
@@ -42,9 +43,19 @@ class _AdsPageState extends ConsumerState<AdsPage> {
   }
 
   Future<void> _createOrEdit({AdsConfiguration? current}) async {
+    // Fetch all existing names for validation
+    final service = ref.read(databaseServiceProvider);
+    final allAds = await service.listAllAds();
+    final existingNames = allAds.map((e) => e.name.trim().toLowerCase()).toList();
+
+    if (!mounted) return;
+
     final ad = await showDialog<AdsConfiguration>(
       context: context,
-      builder: (context) => _AdDialog(current: current),
+      builder: (context) => _AdDialog(
+        current: current,
+        existingNames: existingNames,
+      ),
     );
     if (ad != null) {
       final service = ref.read(databaseServiceProvider);
@@ -101,37 +112,253 @@ class _AdsPageState extends ConsumerState<AdsPage> {
     }
   }
 
-  void _exportCsv() {
-    final rows = [
-      [
-        'id',
-        'ad_format',
-        'name',
-        'type',
-        'keys',
-        'is_enable',
-        'createdAt',
-        'updatedAt'
-      ],
-      ..._items.map((e) => [
-            e.id,
-            e.adFormat,
-            e.name,
-            e.type,
-            e.keys.join('|'),
-            e.isEnable,
-            e.createdAt,
-            e.updatedAt
-          ])
+
+  void _exportExcel() {
+    // Create Excel workbook
+    final excel = Excel.createExcel();
+    final sheet = excel['Ads Configurations'];
+
+    // Define column headings with proper formatting
+    final headings = [
+      'ID',
+      'Ad Format',
+      'Name',
+      'Type',
+      'Ad Unit IDs',
+      'Enabled',
+      'Created At',
+      'Updated At'
     ];
-    final csv = const ListToCsvConverter().convert(rows);
-    final bytes = List<int>.from(csv.codeUnits);
-    final blob = html.Blob([bytes], 'text/csv');
-    final url = html.Url.createObjectUrlFromBlob(blob);
-    html.AnchorElement(href: url)
-      ..setAttribute('download', 'ads_configurations.csv')
-      ..click();
-    html.Url.revokeObjectUrl(url);
+
+    // Add header row with styling
+    for (var i = 0; i < headings.length; i++) {
+      final cell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
+      cell.value = TextCellValue(headings[i]);
+      cell.cellStyle = CellStyle(
+        bold: true,
+        backgroundColorHex: ExcelColor.blue,
+        fontColorHex: ExcelColor.white,
+      );
+    }
+
+    // Add data rows
+    for (var rowIndex = 0; rowIndex < _items.length; rowIndex++) {
+      final item = _items[rowIndex];
+      final dataRow = [
+        item.id,
+        item.adFormat,
+        item.name,
+        item.type,
+        item.keys.join(', '),
+        item.isEnable ? 'Yes' : 'No',
+        item.createdAt,
+        item.updatedAt,
+      ];
+
+      for (var colIndex = 0; colIndex < dataRow.length; colIndex++) {
+        final cell = sheet.cell(
+          CellIndex.indexByColumnRow(
+            columnIndex: colIndex,
+            rowIndex: rowIndex + 1,
+          ),
+        );
+        cell.value = TextCellValue(dataRow[colIndex].toString());
+      }
+    }
+
+    // Auto-fit columns
+    for (var i = 0; i < headings.length; i++) {
+      sheet.setColumnWidth(i, 20);
+    }
+
+    // Generate file and download
+    final bytes = excel.encode();
+    if (bytes != null) {
+      final blob = html.Blob([bytes], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      final url = html.Url.createObjectUrlFromBlob(blob);
+      html.AnchorElement(href: url)
+        ..setAttribute('download', 'ads_configurations.xlsx')
+        ..click();
+      html.Url.revokeObjectUrl(url);
+    }
+  }
+
+  Future<void> _importExcel() async {
+    // Create file input element
+    final input = html.FileUploadInputElement()..accept = '.xlsx';
+    input.click();
+
+    await input.onChange.first;
+    final files = input.files;
+    if (files == null || files.isEmpty) return;
+
+    final file = files[0];
+    final reader = html.FileReader();
+    reader.readAsArrayBuffer(file);
+
+    await reader.onLoad.first;
+    final bytes = reader.result as List<int>;
+    try {
+      // Parse Excel file
+      final excel = Excel.decodeBytes(bytes);
+      final sheet = excel.tables.values.first;
+
+      if (sheet.rows.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Excel file is empty'), backgroundColor: Colors.red),
+        );
+        return;
+      }
+
+      // Fetch existing ads to prevent duplicates and enable sync
+      final db = ref.read(databaseServiceProvider);
+      final existingAds = await db.listAllAds();
+      // Map existing ads by name for quick lookup and ID retrieval
+      final existingAdsMap = {
+        for (var e in existingAds) e.name.trim(): e
+      };
+
+      // Skip header row and parse data
+      final rows = sheet.rows.skip(1);
+      final itemsToCreate = <AdsConfiguration>[];
+      final itemsToUpdate = <AdsConfiguration>[];
+      var errorCount = 0;
+      var duplicateCount = 0;
+      final seenInFile = <String>{};
+
+      for (var row in rows) {
+        try {
+          // Skip empty rows
+          if (row.every((cell) => cell?.value == null || cell!.value.toString().trim().isEmpty)) {
+            continue;
+          }
+
+          // Parse row data
+          final adFormat = row[1]?.value?.toString().trim() ?? '';
+          final name = row[2]?.value?.toString().trim() ?? '';
+          final type = row[3]?.value?.toString().trim() ?? '';
+          final keysStr = row[4]?.value?.toString().trim() ?? '';
+          final enabledStr = row[5]?.value?.toString().trim().toLowerCase() ?? 'no';
+          
+          // Validate required fields
+          if (adFormat.isEmpty || name.isEmpty || type.isEmpty) {
+            errorCount++;
+            continue;
+          }
+
+          // Validate ad format
+          try {
+            AdFormat.fromValue(adFormat);
+          } catch (e) {
+            errorCount++;
+            continue;
+          }
+
+          final keys = keysStr.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+          final isEnable = enabledStr == 'yes' || enabledStr == 'true' || enabledStr == '1';
+
+          // Check for duplicates within the same file (based on name)
+          if (seenInFile.contains(name)) {
+            duplicateCount++;
+            continue;
+          }
+          seenInFile.add(name);
+
+          // Check if it exists in DB (based on name)
+          final existing = existingAdsMap[name];
+          if (existing != null) {
+            // Check if any sync-able data changed
+            final formatChanged = existing.adFormat.trim() != adFormat.trim();
+            final typeChanged = existing.type.trim() != type.trim();
+            final keysChanged = existing.keys.join(',') != keys.join(',');
+            final statusChanged = existing.isEnable != isEnable;
+
+            if (formatChanged || typeChanged || keysChanged || statusChanged) {
+              itemsToUpdate.add(AdsConfiguration(
+                id: existing.id,
+                adFormat: adFormat,
+                name: name,
+                type: type,
+                keys: keys,
+                isEnable: isEnable,
+                createdAt: existing.createdAt,
+                updatedAt: DateTime.now().toIso8601String(),
+              ));
+            } else {
+              duplicateCount++;
+            }
+            continue;
+          }
+
+          // New record
+          itemsToCreate.add(AdsConfiguration(
+            id: '',
+            adFormat: adFormat,
+            name: name,
+            type: type,
+            keys: keys,
+            isEnable: isEnable,
+            createdAt: DateTime.now().toIso8601String(),
+            updatedAt: DateTime.now().toIso8601String(),
+          ));
+        } catch (e) {
+          errorCount++;
+        }
+      }
+
+      if (itemsToCreate.isEmpty && itemsToUpdate.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No changes detected. Duplicates: $duplicateCount, Errors: $errorCount'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
+      }
+
+      // Import to database
+      var createSuccess = 0;
+      var updateSuccess = 0;
+
+      for (var item in itemsToCreate) {
+        try {
+          await db.createAd(item);
+          createSuccess++;
+        } catch (e) {
+          errorCount++;
+        }
+      }
+
+      for (var item in itemsToUpdate) {
+        try {
+          await db.updateAd(item.id, item.toJson());
+          updateSuccess++;
+        } catch (e) {
+          errorCount++;
+        }
+      }
+
+      // Refresh list
+      await _loadData();
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Imported $createSuccess new. Updated $updateSuccess. Skipped $duplicateCount. Errors: $errorCount'),
+          backgroundColor: (createSuccess > 0 || updateSuccess > 0) ? Colors.green : Colors.orange,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to import: ${e.toString()}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -159,9 +386,14 @@ class _AdsPageState extends ConsumerState<AdsPage> {
                   label: const Text('Search')),
               const SizedBox(width: 12),
               ElevatedButton.icon(
-                  onPressed: _exportCsv,
+                  onPressed: _exportExcel,
                   icon: const Icon(Icons.download),
-                  label: const Text('Export CSV')),
+                  label: const Text('Export Excel')),
+              const SizedBox(width: 12),
+              ElevatedButton.icon(
+                  onPressed: _importExcel,
+                  icon: const Icon(Icons.upload),
+                  label: const Text('Import Excel')),
               const SizedBox(width: 12),
               ElevatedButton.icon(
                   onPressed: () => _createOrEdit(),
@@ -220,10 +452,10 @@ class _AdsDataSource extends DataTableSource {
     if (index >= items.length) return null;
     final e = items[index];
     return DataRow(cells: [
-      DataCell(Text(e.name)),
-      DataCell(Text(e.adFormat)),
-      DataCell(Text(e.type)),
-      DataCell(Text(e.keys.join(', '))),
+      DataCell(SelectableText(e.name)),
+      DataCell(SelectableText(e.adFormat)),
+      DataCell(SelectableText(e.type)),
+      DataCell(SelectableText(e.keys.join(', '))),
       DataCell(Switch(value: e.isEnable, onChanged: (v) => onToggle(e.id, v))),
       DataCell(Row(
         children: [
@@ -245,7 +477,8 @@ class _AdsDataSource extends DataTableSource {
 
 class _AdDialog extends StatefulWidget {
   final AdsConfiguration? current;
-  const _AdDialog({required this.current});
+  final List<String> existingNames;
+  const _AdDialog({required this.current, required this.existingNames});
   @override
   State<_AdDialog> createState() => _AdDialogState();
 }
@@ -253,17 +486,18 @@ class _AdDialog extends StatefulWidget {
 class _AdDialogState extends State<_AdDialog> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _format = TextEditingController();
   final _type = TextEditingController();
   final _keys = TextEditingController();
+  AdFormat _selectedFormat = AdFormat.native;
   bool _enable = true;
+  
   @override
   void initState() {
     super.initState();
     final c = widget.current;
     if (c != null) {
       _name.text = c.name;
-      _format.text = c.adFormat;
+      _selectedFormat = AdFormat.fromValue(c.adFormat);
       _type.text = c.type;
       _keys.text = c.keys.join(',');
       _enable = c.isEnable;
@@ -273,7 +507,6 @@ class _AdDialogState extends State<_AdDialog> {
   @override
   void dispose() {
     _name.dispose();
-    _format.dispose();
     _type.dispose();
     _keys.dispose();
     super.dispose();
@@ -292,15 +525,44 @@ class _AdDialogState extends State<_AdDialog> {
             children: [
               TextFormField(
                   controller: _name,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                  validator: (v) =>
-                      v != null && v.isNotEmpty ? null : 'Required'),
-              TextFormField(
-                  controller: _format,
                   decoration: const InputDecoration(
-                      labelText: 'Format (banner/native/interstitial)'),
-                  validator: (v) =>
-                      v != null && v.isNotEmpty ? null : 'Required'),
+                    labelText: 'Name',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return 'Required';
+                    final cleaned = v.trim().toLowerCase();
+                    // If editing, exclude current name from duplicate check
+                    final originalName = widget.current?.name.trim().toLowerCase();
+                    if (cleaned != originalName && widget.existingNames.contains(cleaned)) {
+                      return 'Name already exists';
+                    }
+                    return null;
+                  },
+                ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<AdFormat>(
+                initialValue: _selectedFormat,
+                decoration: const InputDecoration(
+                  labelText: 'Ad Format',
+                  border: OutlineInputBorder(),
+                ),
+                items: AdFormat.values.map((format) {
+                  return DropdownMenuItem<AdFormat>(
+                    value: format,
+                    child: Text(format.displayName),
+                  );
+                }).toList(),
+                onChanged: (AdFormat? newValue) {
+                  if (newValue != null) {
+                    setState(() {
+                      _selectedFormat = newValue;
+                    });
+                  }
+                },
+                validator: (v) => v == null ? 'Required' : null,
+              ),
+              const SizedBox(height: 12),
               TextFormField(
                   controller: _type,
                   decoration: const InputDecoration(
@@ -328,7 +590,7 @@ class _AdDialogState extends State<_AdDialog> {
             if (_formKey.currentState?.validate() ?? false) {
               final item = AdsConfiguration(
                 id: widget.current?.id ?? '',
-                adFormat: _format.text.trim(),
+                adFormat: _selectedFormat.value,
                 name: _name.text.trim(),
                 type: _type.text.trim(),
                 keys: _keys.text

@@ -77,7 +77,22 @@ class DatabaseService {
     return res.documents.map((d) => AdsConfiguration.fromJson(d.data)).toList();
   }
 
-  Future<AdsConfiguration> createAd(AdsConfiguration ad) async {
+  Future<List<AdsConfiguration>> listAllAds() async {
+    final List<AdsConfiguration> allAds = [];
+    int offset = 0;
+    const int limit = 100;
+
+    while (true) {
+      final ads = await listAds(limit: limit, offset: offset);
+      if (ads.isEmpty) break;
+      allAds.addAll(ads);
+      if (ads.length < limit) break;
+      offset += limit;
+    }
+    return allAds;
+  }
+
+  Future<AdsConfiguration> createAd(AdsConfiguration ad, {String? documentId}) async {
     final permissions = [
       Permission.read(Role.team(AppConfig.adminTeamId)),
       Permission.write(Role.team(AppConfig.adminTeamId)),
@@ -87,7 +102,7 @@ class DatabaseService {
     final doc = await _withRetry(() => databases.createDocument(
           databaseId: AppConfig.databaseId,
           collectionId: AppConfig.adsCollectionId,
-          documentId: ID.unique(),
+          documentId: documentId ?? ID.unique(),
           data: ad.toJson(),
           permissions: permissions,
         ));

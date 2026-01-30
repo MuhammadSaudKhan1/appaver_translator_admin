@@ -1,8 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'auth/login_page.dart';
-import 'auth/auth_controller.dart';
-import 'auth/auth_listenable.dart';
+import 'features/auth/presentation/pages/login_page.dart';
+import 'features/auth/presentation/providers/auth_providers.dart';
 import 'widgets/admin_shell.dart';
 import 'features/dashboard/dashboard_page.dart';
 import 'features/ads/ads_page.dart';
@@ -11,36 +10,53 @@ import 'features/database_version/database_version_page.dart';
 import 'features/dictionary/dictionary_page.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final refresh = ref.watch(authListenableProvider);
+  final authState = ref.watch(authViewModelProvider);
+
   return GoRouter(
-    refreshListenable: refresh,
     initialLocation: '/',
     redirect: (context, state) {
       final loggingIn = state.matchedLocation == '/login';
-      final authState = ref.read(authControllerProvider);
-      
-      if (!authState.isAuthenticated && !loggingIn) return '/login';
-      if (authState.isAuthenticated && !authState.isAdmin) return '/login';
-      if (authState.isAuthenticated && authState.isAdmin && loggingIn) return '/';
-      return null;
+
+      return authState.when(
+        initial: () => loggingIn ? null : '/login',
+        loading: () => null, // Don't redirect while loading
+        authenticated: (user) {
+          // User is authenticated and admin (checked in use case)
+          if (loggingIn) return '/';
+          return null;
+        },
+        unauthenticated: () => loggingIn ? null : '/login',
+        error: (message) => loggingIn ? null : '/login',
+      );
     },
     routes: [
-      GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => const LoginPage(),
+      ),
       ShellRoute(
         builder: (context, state, child) => AdminShell(child: child),
         routes: [
           GoRoute(
-              path: '/', builder: (context, state) => const DashboardPage()),
-          GoRoute(path: '/ads', builder: (context, state) => const AdsPage()),
+            path: '/',
+            builder: (context, state) => const DashboardPage(),
+          ),
           GoRoute(
-              path: '/app-config',
-              builder: (context, state) => const AppConfigPage()),
+            path: '/ads',
+            builder: (context, state) => const AdsPage(),
+          ),
           GoRoute(
-              path: '/db-version',
-              builder: (context, state) => const DatabaseVersionPage()),
+            path: '/app-config',
+            builder: (context, state) => const AppConfigPage(),
+          ),
           GoRoute(
-              path: '/dictionary',
-              builder: (context, state) => const DictionaryPage()),
+            path: '/db-version',
+            builder: (context, state) => const DatabaseVersionPage(),
+          ),
+          GoRoute(
+            path: '/dictionary',
+            builder: (context, state) => const DictionaryPage(),
+          ),
         ],
       ),
     ],

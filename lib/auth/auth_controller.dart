@@ -41,13 +41,13 @@ class AuthState {
 class AuthController extends StateNotifier<AuthState> {
   final Account account;
   final Teams teams;
-  
+
   AuthController(this.account, this.teams) : super(const AuthState()) {
     restoreSession();
   }
 
   DateTime _lastCall = DateTime.fromMillisecondsSinceEpoch(0);
-  
+
   Future<void> _rateGate(
       [Duration minSpacing = const Duration(milliseconds: 200)]) async {
     final now = DateTime.now();
@@ -110,12 +110,13 @@ class AuthController extends StateNotifier<AuthState> {
       return false;
     }
   }
-  
+
   bool _validateEmail(String email) {
-    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
+    final emailRegex =
+        RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
     return emailRegex.hasMatch(email.trim());
   }
-  
+
   bool _validatePassword(String password) {
     if (password.length < 8) return false;
     if (!password.contains(RegExp(r'[A-Z]'))) return false;
@@ -130,14 +131,15 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(error: 'Invalid email format');
       return;
     }
-    
+
     if (!_validatePassword(password)) {
       state = state.copyWith(
-        error: 'Password must be at least 8 characters with uppercase, lowercase, number, and special character',
+        error:
+            'Password must be at least 8 characters with uppercase, lowercase, number, and special character',
       );
       return;
     }
-    
+
     state = state.copyWith(loading: true, error: null);
     try {
       // Check if user is admin before creating session
@@ -145,14 +147,14 @@ class AuthController extends StateNotifier<AuthState> {
           .setEndpoint(AppConfig.endpoint)
           .setProject(AppConfig.projectId);
       final tempAccount = Account(tempClient);
-      await _withRetry(() =>
-          tempAccount.createEmailPasswordSession(email: email.trim(), password: password));
-      
+      await _withRetry(() => tempAccount.createEmailPasswordSession(
+          email: email.trim(), password: password));
+
       final user = await _withRetry(() => tempAccount.get());
       final isAdmin = await _checkAdmin();
-      
+
       await tempAccount.deleteSessions();
-      
+
       if (!isAdmin) {
         state = state.copyWith(
           loading: false,
@@ -160,11 +162,11 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return;
       }
-      
+
       // Create the actual session now that we know they're admin
-      await _withRetry(() =>
-          account.createEmailPasswordSession(email: email.trim(), password: password));
-      
+      await _withRetry(() => account.createEmailPasswordSession(
+          email: email.trim(), password: password));
+
       state = state.copyWith(
         loading: false,
         isAuthenticated: true,
@@ -179,7 +181,7 @@ class AuthController extends StateNotifier<AuthState> {
       } else if (e.code == 401) {
         errorMessage = 'Invalid email or password';
       }
-      
+
       state = state.copyWith(
         loading: false,
         error: errorMessage,

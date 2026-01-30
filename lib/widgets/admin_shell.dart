@@ -1,26 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../auth/auth_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../features/auth/presentation/providers/auth_providers.dart';
 
 class AdminShell extends ConsumerWidget {
   final Widget child;
   const AdminShell({super.key, required this.child});
+  
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final auth = ref.watch(authControllerProvider);
+    final authState = ref.watch(authViewModelProvider);
+    
     return Scaffold(
       appBar: AppBar(
         title: const Text('Admin Panel'),
         actions: [
-          if (auth.isAuthenticated)
-            TextButton(
+          authState.maybeWhen(
+            authenticated: (user) => TextButton(
               onPressed: () {
-                ref.read(authControllerProvider.notifier).logout();
-                context.go('/login');
+                ref.read(authViewModelProvider.notifier).logout();
               },
               child: const Text('Logout'),
             ),
+            orElse: () => const SizedBox.shrink(),
+          ),
         ],
       ),
       body: Row(

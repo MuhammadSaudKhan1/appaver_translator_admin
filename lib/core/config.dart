@@ -1,8 +1,8 @@
 class AppConfig {
   static const endpoint = 'https://appwrite.appsqueeze.com/v1';
-  static const projectId = '69732d45002bec00b183';
-  static const databaseId = '697af6c5003a8d2addd5';
-  static const adminTeamId = '697afaa5003974f1ca25';
+  static const projectId = '696dd54d000fdd7ffce4';
+  static const databaseId = '696dd65400133f187618';
+  static const adminTeamId = '697ca9d4001582bd7f01';
   static const adsCollectionId = 'ads_configurations';
   static const appConfigCollectionId = 'app_config';
   static const dbVersionCollectionId = 'database_version';

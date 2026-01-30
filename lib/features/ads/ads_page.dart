@@ -542,7 +542,7 @@ class _AdDialogState extends State<_AdDialog> {
                 ),
               const SizedBox(height: 12),
               DropdownButtonFormField<AdFormat>(
-                initialValue: _selectedFormat,
+                value: _selectedFormat,
                 decoration: const InputDecoration(
                   labelText: 'Ad Format',
                   border: OutlineInputBorder(),

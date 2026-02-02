@@ -63,10 +63,13 @@ class DatabaseService {
   static const _cacheTtl = Duration(seconds: 20);
 
   Future<PaginatedResponse<AdsConfiguration>> listAds(
-      {int limit = 20, int offset = 0, String search = ''}) async {
+      {int limit = 20, int offset = 0, String search = '', bool orderByUpdated = false}) async {
     final queries = <String>[];
     if (search.isNotEmpty) {
       queries.add(Query.search('name', search));
+    }
+    if (orderByUpdated) {
+      queries.add(Query.orderDesc('\$updatedAt'));
     }
     queries.add(Query.limit(limit));
     queries.add(Query.offset(offset));

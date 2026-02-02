@@ -16,6 +16,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   int _dictionaryCount = 0;
   AppConfigModel? _appConfig;
   DatabaseVersionModel? _dbVersion;
+  List<AdsConfiguration> _recentAds = [];
   String? _error;
 
   @override
@@ -38,6 +39,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         db.listDictionary(limit: 1),
         db.getAppConfig(),
         db.getDatabaseVersion(),
+        db.listAds(limit: 5, orderByUpdated: true),
       ]);
 
       if (mounted) {
@@ -46,6 +48,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           _dictionaryCount = (results[1] as PaginatedResponse<DictionaryWord>).total;
           _appConfig = results[2] as AppConfigModel?;
           _dbVersion = results[3] as DatabaseVersionModel?;
+          _recentAds = (results[4] as PaginatedResponse<AdsConfiguration>).items;
           _loading = false;
         });
       }
@@ -81,7 +84,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             'Dashboard Overview',
@@ -140,7 +143,81 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               );
             },
           ),
+          const SizedBox(height: 40),
+          Row(
+            children: [
+              const Icon(Icons.history, size: 28),
+              const SizedBox(width: 8),
+              Text(
+                'Recent Ads Changes',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Colors.grey.withOpacity(0.2)),
+            ),
+            child: DataTable(
+              headingRowColor: WidgetStateProperty.all(Colors.grey.withOpacity(0.05)),
+              columns: const [
+                DataColumn(label: Text('Name')),
+                DataColumn(label: Text('Format')),
+                DataColumn(label: Text('Updated At')),
+                DataColumn(label: Text('Status')),
+              ],
+              rows: _recentAds.map((ad) {
+                return DataRow(cells: [
+                  DataCell(Text(ad.name, style: const TextStyle(fontWeight: FontWeight.w500))),
+                  DataCell(Text(ad.adFormat)),
+                  DataCell(Text(_formatDate(ad.updatedAt))),
+                  DataCell(_StatusBadge(enabled: ad.isEnable)),
+                ]);
+              }).toList(),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  String _formatDate(String isoString) {
+    try {
+      final date = DateTime.parse(isoString).toLocal();
+      return '${date.day}/${date.month}/${date.year} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
+    } catch (_) {
+      return isoString;
+    }
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  final bool enabled;
+  const _StatusBadge({required this.enabled});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: (enabled ? Colors.green : Colors.red).withOpacity(0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: (enabled ? Colors.green : Colors.red).withOpacity(0.3)),
+      ),
+      child: Text(
+        enabled ? 'ACTIVE' : 'INACTIVE',
+        style: TextStyle(
+          color: enabled ? Colors.green.shade700 : Colors.red.shade700,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 0.5,
+        ),
       ),
     );
   }

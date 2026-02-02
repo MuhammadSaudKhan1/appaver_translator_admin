@@ -107,3 +107,9 @@ class DictionaryWord {
     return {'words': words};
   }
 }
+
+class PaginatedResponse<T> {
+  final List<T> items;
+  final int total;
+  PaginatedResponse({required this.items, required this.total});
+}

@@ -16,6 +16,7 @@ class _AdsPageState extends ConsumerState<AdsPage> {
   final _searchController = TextEditingController();
   int _rowsPerPage = 10;
   int _offset = 0;
+  int _totalCount = 0;
   bool _loading = false;
   List<AdsConfiguration> _items = [];
 
@@ -29,11 +30,14 @@ class _AdsPageState extends ConsumerState<AdsPage> {
     setState(() => _loading = true);
     try {
       final service = ref.read(databaseServiceProvider);
-      final list = await service.listAds(
+      final res = await service.listAds(
           limit: _rowsPerPage,
           offset: _offset,
           search: _searchController.text.trim());
-      setState(() => _items = list);
+      setState(() {
+        _items = res.items;
+        _totalCount = res.total;
+      });
     } catch (e) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Failed to load ads')));
@@ -376,12 +380,18 @@ class _AdsPageState extends ConsumerState<AdsPage> {
                   decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.search),
                       hintText: 'Search by name'),
-                  onSubmitted: (_) => _loadData(),
+                  onSubmitted: (_) {
+                    setState(() => _offset = 0);
+                    _loadData();
+                  },
                 ),
               ),
               const SizedBox(width: 12),
               ElevatedButton.icon(
-                  onPressed: _loadData,
+                  onPressed: () {
+                    setState(() => _offset = 0);
+                    _loadData();
+                  },
                   icon: const Icon(Icons.search),
                   label: const Text('Search')),
               const SizedBox(width: 12),
@@ -408,9 +418,17 @@ class _AdsPageState extends ConsumerState<AdsPage> {
                 : SingleChildScrollView(
                     child: PaginatedDataTable(
                       rowsPerPage: _rowsPerPage,
+                      initialFirstRowIndex: _offset,
+                      onPageChanged: (index) {
+                        setState(() => _offset = index);
+                        _loadData();
+                      },
                       onRowsPerPageChanged: (v) {
                         if (v != null) {
-                          setState(() => _rowsPerPage = v);
+                          setState(() {
+                            _rowsPerPage = v;
+                            _offset = 0;
+                          });
                           _loadData();
                         }
                       },
@@ -424,6 +442,8 @@ class _AdsPageState extends ConsumerState<AdsPage> {
                       ],
                       source: _AdsDataSource(
                         items: _items,
+                        totalCount: _totalCount,
+                        offset: _offset,
                         onEdit: (item) => _createOrEdit(current: item),
                         onDelete: (id) => _delete(id),
                         onToggle: (id, value) => _toggle(id, value),
@@ -439,18 +459,23 @@ class _AdsPageState extends ConsumerState<AdsPage> {
 
 class _AdsDataSource extends DataTableSource {
   final List<AdsConfiguration> items;
+  final int totalCount;
+  final int offset;
   final void Function(AdsConfiguration item) onEdit;
   final void Function(String id) onDelete;
   final void Function(String id, bool value) onToggle;
   _AdsDataSource(
       {required this.items,
+      required this.totalCount,
+      required this.offset,
       required this.onEdit,
       required this.onDelete,
       required this.onToggle});
   @override
   DataRow? getRow(int index) {
-    if (index >= items.length) return null;
-    final e = items[index];
+    final localIndex = index - offset;
+    if (localIndex < 0 || localIndex >= items.length) return null;
+    final e = items[localIndex];
     return DataRow(cells: [
       DataCell(SelectableText(e.name)),
       DataCell(SelectableText(e.adFormat)),
@@ -470,7 +495,7 @@ class _AdsDataSource extends DataTableSource {
   @override
   bool get isRowCountApproximate => false;
   @override
-  int get rowCount => items.length;
+  int get rowCount => totalCount;
   @override
   int get selectedRowCount => 0;
 }

@@ -14,6 +14,7 @@ class _DictionaryPageState extends ConsumerState<DictionaryPage> {
   final _newWordController = TextEditingController();
   int _rowsPerPage = 10;
   int _offset = 0;
+  int _totalCount = 0;
   bool _loading = false;
   List<DictionaryWord> _items = [];
 
@@ -27,11 +28,14 @@ class _DictionaryPageState extends ConsumerState<DictionaryPage> {
     setState(() => _loading = true);
     try {
       final service = ref.read(databaseServiceProvider);
-      final list = await service.listDictionary(
+      final res = await service.listDictionary(
           limit: _rowsPerPage,
           offset: _offset,
           search: _searchController.text.trim());
-      setState(() => _items = list);
+      setState(() {
+        _items = res.items;
+        _totalCount = res.total;
+      });
     } catch (e) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Failed to load words')));
@@ -114,12 +118,18 @@ class _DictionaryPageState extends ConsumerState<DictionaryPage> {
                   controller: _searchController,
                   decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.search), hintText: 'Search word'),
-                  onSubmitted: (_) => _load(),
+                  onSubmitted: (_) {
+                    setState(() => _offset = 0);
+                    _load();
+                  },
                 ),
               ),
               const SizedBox(width: 12),
               ElevatedButton.icon(
-                  onPressed: _load,
+                  onPressed: () {
+                    setState(() => _offset = 0);
+                    _load();
+                  },
                   icon: const Icon(Icons.search),
                   label: const Text('Search')),
               const SizedBox(width: 12),
@@ -136,9 +146,17 @@ class _DictionaryPageState extends ConsumerState<DictionaryPage> {
                 : SingleChildScrollView(
                     child: PaginatedDataTable(
                       rowsPerPage: _rowsPerPage,
+                      initialFirstRowIndex: _offset,
+                      onPageChanged: (index) {
+                        setState(() => _offset = index);
+                        _load();
+                      },
                       onRowsPerPageChanged: (v) {
                         if (v != null) {
-                          setState(() => _rowsPerPage = v);
+                          setState(() {
+                            _rowsPerPage = v;
+                            _offset = 0;
+                          });
                           _load();
                         }
                       },
@@ -148,6 +166,8 @@ class _DictionaryPageState extends ConsumerState<DictionaryPage> {
                       ],
                       source: _DictionaryDataSource(
                         items: _items,
+                        totalCount: _totalCount,
+                        offset: _offset,
                         onDelete: (id) => _delete(id),
                       ),
                     ),
@@ -161,12 +181,19 @@ class _DictionaryPageState extends ConsumerState<DictionaryPage> {
 
 class _DictionaryDataSource extends DataTableSource {
   final List<DictionaryWord> items;
+  final int totalCount;
+  final int offset;
   final void Function(String id) onDelete;
-  _DictionaryDataSource({required this.items, required this.onDelete});
+  _DictionaryDataSource(
+      {required this.items,
+      required this.totalCount,
+      required this.offset,
+      required this.onDelete});
   @override
   DataRow? getRow(int index) {
-    if (index >= items.length) return null;
-    final e = items[index];
+    final localIndex = index - offset;
+    if (localIndex < 0 || localIndex >= items.length) return null;
+    final e = items[localIndex];
     return DataRow(cells: [
       DataCell(Text(e.words)),
       DataCell(Row(children: [
@@ -179,7 +206,7 @@ class _DictionaryDataSource extends DataTableSource {
   @override
   bool get isRowCountApproximate => false;
   @override
-  int get rowCount => items.length;
+  int get rowCount => totalCount;
   @override
   int get selectedRowCount => 0;
 }

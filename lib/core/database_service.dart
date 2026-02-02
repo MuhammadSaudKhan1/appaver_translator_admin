@@ -62,7 +62,7 @@ class DatabaseService {
   DateTime? _appConfigCacheAt;
   static const _cacheTtl = Duration(seconds: 20);
 
-  Future<List<AdsConfiguration>> listAds(
+  Future<PaginatedResponse<AdsConfiguration>> listAds(
       {int limit = 20, int offset = 0, String search = ''}) async {
     final queries = <String>[];
     if (search.isNotEmpty) {
@@ -74,7 +74,10 @@ class DatabaseService {
         databaseId: AppConfig.databaseId,
         collectionId: AppConfig.adsCollectionId,
         queries: queries));
-    return res.documents.map((d) => AdsConfiguration.fromJson(d.data)).toList();
+    return PaginatedResponse(
+      items: res.documents.map((d) => AdsConfiguration.fromJson(d.data)).toList(),
+      total: res.total,
+    );
   }
 
   Future<List<AdsConfiguration>> listAllAds() async {
@@ -83,10 +86,10 @@ class DatabaseService {
     const int limit = 100;
 
     while (true) {
-      final ads = await listAds(limit: limit, offset: offset);
-      if (ads.isEmpty) break;
-      allAds.addAll(ads);
-      if (ads.length < limit) break;
+      final res = await listAds(limit: limit, offset: offset);
+      if (res.items.isEmpty) break;
+      allAds.addAll(res.items);
+      if (res.items.length < limit) break;
       offset += limit;
     }
     return allAds;
@@ -223,7 +226,7 @@ class DatabaseService {
     }
   }
 
-  Future<List<DictionaryWord>> listDictionary(
+  Future<PaginatedResponse<DictionaryWord>> listDictionary(
       {int limit = 20, int offset = 0, String search = ''}) async {
     final queries = <String>[];
     if (search.isNotEmpty) {
@@ -235,7 +238,10 @@ class DatabaseService {
         databaseId: AppConfig.databaseId,
         collectionId: AppConfig.dictionaryCollectionId,
         queries: queries));
-    return res.documents.map((d) => DictionaryWord.fromJson(d.data)).toList();
+    return PaginatedResponse(
+      items: res.documents.map((d) => DictionaryWord.fromJson(d.data)).toList(),
+      total: res.total,
+    );
   }
 
   Future<DictionaryWord> createDictionaryWord(String words) async {

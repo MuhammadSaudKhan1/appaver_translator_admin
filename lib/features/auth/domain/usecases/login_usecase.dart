@@ -18,7 +18,7 @@ class LoginUseCase {
   );
 
   /// Executes the login use case.
-  /// 
+  ///
   /// Validates email and password, attempts login, and checks admin status.
   /// Returns Either a Failure or the authenticated User.
   Future<Either<Failure, User>> call({
@@ -53,9 +53,11 @@ class LoginUseCase {
       (failure) => left(failure),
       (isAdmin) {
         if (!isAdmin) {
+          print('User is not admin: $user');
           // Logout if not admin
           _repository.logout();
-          return left(const AuthorizationFailure('Access denied. Admin privileges required.'));
+          return left(const AuthorizationFailure(
+              'Access denied. Admin privileges required.'));
         }
         return right(user);
       },

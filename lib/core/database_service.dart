@@ -247,6 +247,21 @@ class DatabaseService {
     );
   }
 
+  Future<List<DictionaryWord>> listAllDictionary() async {
+    final List<DictionaryWord> allWords = [];
+    int offset = 0;
+    const int limit = 100;
+
+    while (true) {
+      final res = await listDictionary(limit: limit, offset: offset);
+      if (res.items.isEmpty) break;
+      allWords.addAll(res.items);
+      if (res.items.length < limit) break;
+      offset += limit;
+    }
+    return allWords;
+  }
+
   Future<DictionaryWord> createDictionaryWord(String words) async {
     final permissions = [
       Permission.read(Role.team(AppConfig.adminTeamId)),

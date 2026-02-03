@@ -118,9 +118,9 @@ class _AdsPageState extends ConsumerState<AdsPage> {
 
 
   void _exportExcel() {
-    // Create Excel workbook
     final excel = Excel.createExcel();
-    final sheet = excel['Ads Configurations'];
+    final defaultSheetName = excel.tables.keys.first;
+    final sheet = excel[defaultSheetName];
 
     // Define column headings with proper formatting
     final headings = [
